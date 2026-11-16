@@ -550,7 +550,10 @@ BEGIN
            MoneyFinalNet, MoneyTotalGrossAll
     INTO #o
     FROM sitoo.Orders
-    WHERE OrderDateLocal >= @from AND OrderDateLocal < @to;
+    WHERE OrderDateLocal >= @from AND OrderDateLocal < @to
+      -- Bara genomförda köp och returer. Andra ordertyper (t.ex. 110) är obetalda/parkerade
+      -- och finns inte i z-rapporterna.
+      AND OrderTypeId = 10;
 
     CREATE CLUSTERED INDEX IX_o ON #o (OrderId);
 
@@ -1397,6 +1400,16 @@ GO
 IF EXISTS (SELECT 1 FROM sitoo.Orders)
    AND (NOT EXISTS (SELECT 1 FROM sitoo.DailySales) OR EXISTS (SELECT 1 FROM sitoo.DailySales WHERE ArReadag IS NULL))
     EXEC sitoo.RefreshDailySales;
+GO
+
+-- En gång: räkna om alla dagar efter att obetalda ordrar (ordertyp <> 10) tagits bort ur dagsförsäljningen.
+IF EXISTS (SELECT 1 FROM sitoo.Orders)
+   AND NOT EXISTS (SELECT 1 FROM sitoo.SyncState WHERE Entity = N'migrering:dailysales-ordertyp10')
+BEGIN
+    EXEC sitoo.RefreshDailySales;
+    INSERT sitoo.SyncState (Entity, LastValue, LastSuccessUtc)
+    VALUES (N'migrering:dailysales-ordertyp10', 1, SYSUTCDATETIME());
+END;
 GO
 
 ------------------------------------------------------------------------------
