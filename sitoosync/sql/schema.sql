@@ -1664,3 +1664,110 @@ BEGIN
     SELECT @new AS NewRows, (SELECT COUNT(*) FROM @actions) AS Rows;
 END
 GO
+
+------------------------------------------------------------------------------
+-- Väder per dygn från SMHI (svensk tid). Fylls av jobbet weather.
+-- Varje parameter kommer från närmaste SMHI-station som mäter den
+-- (se sitoo.WeatherStations), så stationerna kan skilja sig åt.
+-- Nederbörd mäts kl 06–06 (UTC) och gäller det dygn SMHI anger som representativt.
+------------------------------------------------------------------------------
+IF OBJECT_ID(N'sitoo.WeatherDaily', N'U') IS NULL
+CREATE TABLE sitoo.WeatherDaily (
+    Dag         DATE          NOT NULL CONSTRAINT PK_WeatherDaily PRIMARY KEY,
+    TempMedel   DECIMAL(5,1)  NULL,   -- °C, dygnsmedel (SMHI parameter 2)
+    TempMax     DECIMAL(5,1)  NULL,   -- °C (parameter 20)
+    TempMin     DECIMAL(5,1)  NULL,   -- °C (parameter 19)
+    Nederbord   DECIMAL(6,1)  NULL,   -- mm per dygn (parameter 5)
+    Soltimmar   DECIMAL(4,1)  NULL,   -- timmar solsken (parameter 10, summerad per dygn)
+    Molnighet   DECIMAL(5,1)  NULL,   -- % total molnmängd, dygnsmedel (parameter 16)
+    UpdatedUtc  DATETIME2(0)  NOT NULL
+);
+GO
+
+IF OBJECT_ID(N'sitoo.WeatherStations', N'U') IS NULL
+CREATE TABLE sitoo.WeatherStations (
+    ParameterId INT            NOT NULL CONSTRAINT PK_WeatherStations PRIMARY KEY,
+    StationId   INT            NOT NULL,
+    Name        NVARCHAR(200)  NULL,
+    Latitude    DECIMAL(9,5)   NULL,
+    Longitude   DECIMAL(9,5)   NULL,
+    DistanceKm  DECIMAL(7,1)   NULL,
+    UpdatedUtc  DATETIME2(0)   NOT NULL
+);
+GO
+
+CREATE OR ALTER PROCEDURE sitoo.SetWeatherStation
+    @ParameterId INT,
+    @StationId   INT,
+    @Name        NVARCHAR(200),
+    @Latitude    DECIMAL(9,5),
+    @Longitude   DECIMAL(9,5),
+    @DistanceKm  DECIMAL(7,1)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    MERGE sitoo.WeatherStations AS t
+    USING (SELECT @ParameterId AS ParameterId) AS s ON t.ParameterId = s.ParameterId
+    WHEN MATCHED THEN UPDATE SET StationId = @StationId, Name = @Name, Latitude = @Latitude,
+        Longitude = @Longitude, DistanceKm = @DistanceKm, UpdatedUtc = SYSUTCDATETIME()
+    WHEN NOT MATCHED THEN INSERT (ParameterId, StationId, Name, Latitude, Longitude, DistanceKm, UpdatedUtc)
+        VALUES (@ParameterId, @StationId, @Name, @Latitude, @Longitude, @DistanceKm, SYSUTCDATETIME());
+    SELECT 0;
+END
+GO
+
+-- @Json: [{"dag": "2025-07-01", "v": 21.4}, ...] för en parameter. Bara den parameterns kolumn ändras.
+CREATE OR ALTER PROCEDURE sitoo.MergeWeather
+    @ParameterId INT,
+    @StationId   INT,
+    @Json        NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @now DATETIME2(0) = SYSUTCDATETIME();
+    SELECT Dag, MAX(V) AS V
+    INTO #w
+    FROM OPENJSON(@Json) WITH (Dag DATE '$.dag', V DECIMAL(9,2) '$.v')
+    WHERE Dag IS NOT NULL
+    GROUP BY Dag;
+
+    MERGE sitoo.WeatherDaily AS t
+    USING #w AS s ON t.Dag = s.Dag
+    WHEN MATCHED THEN UPDATE SET
+        TempMedel = CASE WHEN @ParameterId = 2  THEN s.V ELSE t.TempMedel END,
+        TempMax   = CASE WHEN @ParameterId = 20 THEN s.V ELSE t.TempMax   END,
+        TempMin   = CASE WHEN @ParameterId = 19 THEN s.V ELSE t.TempMin   END,
+        Nederbord = CASE WHEN @ParameterId = 5  THEN s.V ELSE t.Nederbord END,
+        Soltimmar = CASE WHEN @ParameterId = 10 THEN s.V ELSE t.Soltimmar END,
+        Molnighet = CASE WHEN @ParameterId = 16 THEN s.V ELSE t.Molnighet END,
+        UpdatedUtc = @now
+    WHEN NOT MATCHED THEN INSERT (Dag, TempMedel, TempMax, TempMin, Nederbord, Soltimmar, Molnighet, UpdatedUtc)
+        VALUES (s.Dag,
+                CASE WHEN @ParameterId = 2  THEN s.V END,
+                CASE WHEN @ParameterId = 20 THEN s.V END,
+                CASE WHEN @ParameterId = 19 THEN s.V END,
+                CASE WHEN @ParameterId = 5  THEN s.V END,
+                CASE WHEN @ParameterId = 10 THEN s.V END,
+                CASE WHEN @ParameterId = 16 THEN s.V END,
+                @now);
+    SELECT COUNT(*) FROM #w;
+END
+GO
+
+-- Försäljning och väder per dag. Vader: Regn (minst 1 mm), Sol (minst 6 soltimmar, eller
+-- högst 40 % moln där solskenstid saknas) eller Mulet. Veckodag: 1 = måndag ... 7 = söndag.
+CREATE OR ALTER VIEW sitoo.vForsaljningVader
+AS
+SELECT d.Dag,
+       DATEDIFF(DAY, '19000101', d.Dag) % 7 + 1 AS Veckodag,
+       d.Forsaljning, d.ForsaljningInklMoms, d.Kvitton, d.ArReadag,
+       w.TempMedel, w.TempMax, w.TempMin, w.Nederbord, w.Soltimmar, w.Molnighet,
+       CASE
+           WHEN w.Nederbord >= 1 THEN N'Regn'
+           WHEN w.Soltimmar >= 6 OR (w.Soltimmar IS NULL AND w.Molnighet <= 40) THEN N'Sol'
+           WHEN w.Nederbord IS NULL AND w.Soltimmar IS NULL AND w.Molnighet IS NULL THEN NULL
+           ELSE N'Mulet'
+       END AS Vader
+FROM sitoo.DailySales d
+LEFT JOIN sitoo.WeatherDaily w ON w.Dag = d.Dag;
+GO

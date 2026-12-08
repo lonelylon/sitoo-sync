@@ -44,6 +44,7 @@ TABLE_LABELS = [
     ("OrderPayments", "Orderbetalningar"),
     ("ZReports", "Z-rapporter"),
     ("Users", "Personer"),
+    ("WeatherDaily", "Väder (dygn)"),
 ]
 
 SECTIONS = [
@@ -51,6 +52,8 @@ SECTIONS = [
     ("db", "SQL Server", "Databasen där datan sparas. Tabeller skapas automatiskt i schemat sitoo."),
     ("schedule", "Schema", "Minuter mellan körningar. 0 stänger av jobbet."),
     ("other", "Övrigt", ""),
+    ("weather", "Väder (SMHI)", "Väder per dygn från SMHI:s öppna data, för att jämföra med försäljningen. "
+                                "Ingen nyckel behövs."),
     ("time", "Tidrapport", "Stämplingar görs genom att artikeln nedan scannas i kassan."),
     ("accounting", "Bokföring", "Konton i verifikationen på sidan Bokföring."),
 ]
@@ -852,8 +855,7 @@ Befintliga rader skrivs över, inget tas bort. Ordrar hämtas från datumet i in
             db.reset_entity(pattern)
         finally:
             db.close()
-        job = {"products": "products", "stock": "stock", "orders": "orders", "zreports": "zreports"}[key]
-        self.app.worker.request_run(job)
+        self.app.worker.request_run(key)   # jobbet heter som nyckeln
         log.info("Hämta om allt: %s", label)
         return self._redirect("/")
 

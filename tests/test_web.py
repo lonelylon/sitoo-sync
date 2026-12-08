@@ -321,6 +321,14 @@ class WebTests(WebBase):
         self.assertNotIn('value="secret"', html)
         self.assertIn("Sparat – lämna tomt för att behålla", html)
 
+    def test_weather_location_saved_normalized(self):
+        self.login()
+        form = {**COMPLETE, "weather_location": "58,354 11,222", "csrf": self.c.csrf("/installningar")}
+        status, _, html = self.c.req("POST", "/installningar", form)
+        self.assertEqual(status, 200)
+        self.assertIn("Väder (SMHI)", html)
+        self.assertEqual(self.store.values()["weather_location"], "58.3540, 11.2220")
+
     def test_save_settings_validation_error(self):
         self.login()
         form = {**COMPLETE, "mssql_port": "abc", "csrf": self.c.csrf("/installningar")}
@@ -358,6 +366,9 @@ class WebTests(WebBase):
         self.c.req("POST", "/hamta-om/stock", {"csrf": csrf})
         self.assertEqual(self.db.resets, ["stock:%"])
         self.assertIn("stock", self.worker.requested())
+        self.c.req("POST", "/hamta-om/weather", {"csrf": csrf})
+        self.assertEqual(self.db.resets, ["stock:%", "weather:%"])
+        self.assertIn("weather", self.worker.requested())
 
     def test_sitoo_test_uses_unsaved_form_and_stored_secret(self):
         self.login()

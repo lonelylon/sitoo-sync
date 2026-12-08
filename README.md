@@ -11,6 +11,7 @@ Hämtar data från Sitoos REST API och sparar den i SQL Server. Tjänsten körs 
 | Ordrar/kvitton | `sitoo.Orders`, `sitoo.OrderItems`, `sitoo.OrderPayments` | Nya varje minut (går att sätta ner till 15 sekunder). Senaste 3 dagarnas ordrar uppdateras var 6:e timme |
 | Z-rapporter | `sitoo.ZReports`, `sitoo.ZReportPayments`, `sitoo.ZReportVatGroups`, `sitoo.ZReportProductGroups` | Nya, varje timme |
 | Personer | `sitoo.Users` | Allt, var 6:e timme |
+| Väder från SMHI (valfritt) | `sitoo.WeatherDaily`, `sitoo.WeatherStations` | Var 6:e timme. Det kontrollerade arkivet en gång i månaden |
 
 Huvudtabellerna har kolumnen `RawJson` med hela posten från Sitoo, lagrad komprimerad. Fält utan egen kolumn läses med funktionen `sitoo.Json`, till exempel `JSON_VALUE(sitoo.Json(RawJson), '$.customerref')`. Orderrader och betalningar finns i orderns `RawJson`. Tider lagras i UTC.
 
@@ -89,6 +90,42 @@ ORDER BY 1
 Filen [`grafana/sitoo-forsaljning-live.json`](grafana/sitoo-forsaljning-live.json) är en färdig dashboard. Importera den under **Dashboards > New > Import** och välj din SQL Server-datakälla. Den jämför försäljningen med **samma veckodag i samma ISO-vecka förra året**, till exempel lördag vecka 28 2026 mot lördag vecka 28 2025, och med **rekorddagen**, den hela dag med högst försäljning genom tiderna. Den visar också ackumulerad försäljning och försäljning per timme, toppsäljare, betalsätt, försäljning per lager, de senaste köpen, de tio bästa dagarna och lågt lagersaldo. Den uppdateras varje minut.
 
 `sitoo.Orders.OrderDateLocal` är orderdatumet i svensk tid. Tabellen `sitoo.DailySales` (och vyn `sitoo.vDagsforsaljning`) har försäljningen per dag i svensk tid och uppdateras automatiskt när ordrar sparas. Den markerar också **readagar** (`ArReadag = 1`): dagar då minst 90 % av de sålda artiklarna har sålts med minst 30 % rabatt (`AndelRea`). Gränserna är standardvärden i proceduren `sitoo.RefreshDailySales`.
+
+## Väder från SMHI
+
+Försäljningen kan jämföras med vädret. Väderdatan kommer från SMHI:s öppna data och kräver ingen nyckel eller registrering.
+
+1. Under **Inställningar > Väder (SMHI)**, fyll i butikens plats som latitud och longitud, till exempel `58.354, 11.222` för Smögen. Tomt fält stänger av väderhämtningen.
+2. Spara. Jobbet **Väder (SMHI)** startar och hämtar historik från samma dag som den äldsta ordern.
+
+För varje värde väljs närmaste aktiva SMHI-station som mäter det. Därför kan temperatur och solskenstid komma från olika stationer. Vilka stationer som används och hur långt bort de ligger visas i `sitoo.WeatherStations`. Stationer längre bort än 100 km används inte, och då blir den kolumnen tom. Byter SMHI station hämtas historiken om.
+
+`sitoo.WeatherDaily` har ett värde per dag i svensk tid:
+
+| Kolumn | Innehåll | SMHI-parameter |
+|---|---|---|
+| `TempMedel`, `TempMax`, `TempMin` | Lufttemperatur, °C | 2, 20, 19 |
+| `Nederbord` | Nederbörd per dygn, mm | 5 |
+| `Soltimmar` | Solskenstid, timmar (summa av timvärden) | 10 |
+| `Molnighet` | Total molnmängd, % (medel av timvärden) | 16 |
+
+SMHI levererar historiken i två delar. Det kvalitetskontrollerade arkivet sträcker sig fram till för ungefär tre månader sedan och hämtas om var 30:e dag. De senaste månaderna är preliminära och hämtas vid varje körning, men skriver aldrig över dagar som finns i arkivet. **Hämta om allt > Väder** hämtar hela arkivet igen.
+
+- Nederbörden mäts kl 06–06 (UTC) och sparas på det dygn SMHI anger som representativt för mätningen.
+- Timvärden (solsken och moln) räknas bara för dygn där minst 20 timmar finns. Dagens värden kommer därför dagen efter.
+- Har en station bara mätt en del av perioden blir de tidigare dagarna tomma (NULL) för det värdet.
+
+Vyn `sitoo.vForsaljningVader` kopplar ihop dagsförsäljningen med vädret. Den har även `Veckodag` (1 = måndag) och `Vader`: *Regn* (minst 1 mm), *Sol* (minst 6 soltimmar, eller högst 40 % moln där solskenstid saknas) eller *Mulet*.
+
+```sql
+-- Snittförsäljning per vädertyp, readagar undantagna
+SELECT Vader, COUNT(*) AS Dagar, AVG(ForsaljningInklMoms) AS Snitt
+FROM sitoo.vForsaljningVader
+WHERE ArReadag = 0 AND Vader IS NOT NULL
+GROUP BY Vader;
+```
+
+Dashboarden [`grafana/sitoo-forsaljning-vader.json`](grafana/sitoo-forsaljning-vader.json) importeras på samma sätt som den andra. Den visar försäljning och maxtemperatur per dag, nederbörd och solskenstid, snittförsäljning per veckodag och väder, snittförsäljning per temperaturintervall och en tabell med varje dag. Allt följer den valda tidsperioden.
 
 ## Tidrapport och bokföring
 

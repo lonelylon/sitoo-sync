@@ -4,10 +4,12 @@ from __future__ import annotations
 import json
 import logging
 import time
+import zlib
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Callable
 
+from . import smhi as W
 from .config import Config
 from .sitoo import SitooClient, SitooError
 
@@ -61,6 +63,7 @@ class Context:
     db: object  # Database (eller testens FakeDb)
     # Anropas mellan sidorna i långa jobb, så att orderhämtningen kan köras emellan.
     checkpoint: Callable[[], None] = field(default=_noop)
+    smhi: object = None   # SmhiClient, skapas vid behov
 
 
 @dataclass
@@ -394,6 +397,119 @@ def sync_users(ctx: Context) -> int:
     return rows
 
 
+# ------------------------------------------------------------ väder (SMHI)
+WEATHER_ARCHIVE_DAYS = 30   # så ofta SMHI:s kontrollerade arkiv hämtas om
+
+
+def _local_date(ts: int) -> date:
+    return datetime.fromtimestamp(ts, W.LOCAL_TZ).date()
+
+
+def _weather_start(ctx: Context) -> date:
+    """Väder hämtas från samma dag som den äldsta ordern, annars inställt orderdatum, annars 5 år bakåt."""
+    try:
+        oldest = ctx.db.oldest_order_ts()
+    except Exception:  # noqa: BLE001
+        oldest = None
+    if oldest:
+        return _local_date(oldest)
+    configured = _orders_from_date_ts(ctx.cfg)
+    if configured:
+        return _local_date(configured)
+    return _local_date(now_ts() - 5 * 365 * 86400)
+
+
+def _weather_rows(daily: dict[date, float], first: date, after: date | None = None) -> str:
+    rows = [{"dag": d.isoformat(), "v": round(v, 2)} for d, v in sorted(daily.items())
+            if d >= first and (after is None or d > after)]
+    return dumps(rows)
+
+
+def sync_weather(ctx: Context) -> int:
+    """Väder per dygn från närmaste SMHI-station för varje parameter.
+
+    Det kontrollerade arkivet hämtas första gången, när platsen ändrats och sedan var 30:e dag.
+    Däremellan hämtas bara de senaste månaderna, och bara för dagar efter arkivets sista dag,
+    så att kontrollerade värden inte skrivs över av preliminära.
+    """
+    loc = ctx.cfg.weather_location
+    if not loc:
+        return 0
+    lat, lon = loc
+    client = ctx.smhi or W.SmhiClient()
+    ctx.smhi = client
+    first = _weather_start(ctx)
+
+    loc_key = zlib.crc32(f"{lat:.4f},{lon:.4f}".encode())
+    saved_loc, _ = ctx.db.get_state("weather:location")
+    archived, _ = ctx.db.get_state("weather:archive")
+    archive_due = (saved_loc != loc_key or not archived
+                   or now_ts() - archived >= WEATHER_ARCHIVE_DAYS * 86400)
+    if saved_loc is not None and saved_loc != loc_key:
+        log.info("Väder: platsen har ändrats, hämtar om historiken")
+
+    rows = 0
+    failed: list[str] = []
+    for p in W.PARAMETERS:
+        try:
+            rows += _sync_weather_parameter(ctx, client, p, lat, lon, first, archive_due)
+        except W.SmhiError as err:
+            log.warning("Väder: %s kunde inte hämtas: %s", p.label, err)
+            failed.append(p.label)
+        ctx.checkpoint()
+    if len(failed) == len(W.PARAMETERS):
+        raise W.SmhiError("Ingen väderdata kunde hämtas från SMHI: " + ", ".join(failed))
+    if archive_due and not failed:
+        ctx.db.set_value("weather:archive", now_ts())
+        ctx.db.set_value("weather:location", loc_key)
+    return rows
+
+
+def _sync_weather_parameter(ctx: Context, client, p, lat: float, lon: float, first: date,
+                            archive_due: bool) -> int:
+    station = W.nearest_station(client.stations(p.id), lat, lon)
+    if station is None:
+        # Inget fel: SMHI mäter inte värdet i närheten, och kolumnen lämnas tom.
+        log.info("Väder: ingen aktiv SMHI-station inom %s km mäter %s, hoppar över",
+                 W.MAX_STATION_KM, p.label.lower())
+        return 0
+    sid = int(station["key"])
+    ctx.db.exec_proc("SetWeatherStation", ParameterId=p.id, StationId=sid, Name=str(station.get("name") or ""),
+                     Latitude=float(station["latitude"]), Longitude=float(station["longitude"]),
+                     DistanceKm=float(station["distance_km"]))
+    end_key = f"weather:archive_end:{p.id}"
+    station_key = f"weather:station:{p.id}"
+    saved_station, _ = ctx.db.get_state(station_key)
+    if saved_station is not None and saved_station != sid:
+        log.info("Väder: %s byter station till %s, hämtar om historiken", p.label, station.get("name"))
+        archive_due = True
+    rows = 0
+    archive_end: date | None = None
+    if archive_due:
+        csv = client.data_csv(p.id, sid, "corrected-archive")
+        if csv:
+            unit, values = W.parse_csv(csv)
+            daily = W.to_daily(p, unit, values)
+            if daily:
+                rows += ctx.db.exec_proc("MergeWeather", ParameterId=p.id, StationId=sid,
+                                         Json=_weather_rows(daily, first))
+                archive_end = max(daily)
+        ctx.db.set_value(end_key, W.days_since_epoch(archive_end) if archive_end else 0)
+        ctx.db.set_value(station_key, sid)
+    else:
+        saved_end, _ = ctx.db.get_state(end_key)
+        archive_end = W.epoch_day(saved_end) if saved_end else None
+    csv = client.data_csv(p.id, sid, "latest-months")
+    if csv:
+        unit, values = W.parse_csv(csv)
+        daily = W.to_daily(p, unit, values)
+        if daily:
+            rows += ctx.db.exec_proc("MergeWeather", ParameterId=p.id, StationId=sid,
+                                     Json=_weather_rows(daily, first, after=archive_end))
+    log.info("Väder: %s från %s (%s km bort)", p.label, station.get("name"), station["distance_km"])
+    return rows
+
+
 def build_jobs(cfg: Config) -> list[Job]:
     i = cfg.intervals
     jobs = [
@@ -406,4 +522,6 @@ def build_jobs(cfg: Config) -> list[Job]:
         Job("zreports", i.zreports, sync_zreports),
         Job("users", i.users, sync_users),
     ]
+    if cfg.weather_location:
+        jobs.append(Job("weather", i.weather, sync_weather))
     return [j for j in jobs if j.interval_sec > 0]
