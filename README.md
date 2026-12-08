@@ -98,7 +98,7 @@ Försäljningen kan jämföras med vädret. Väderdatan kommer från SMHI:s öpp
 1. Under **Inställningar > Väder (SMHI)**, fyll i butikens plats som latitud och longitud, till exempel `58.354, 11.222` för Smögen. Tomt fält stänger av väderhämtningen.
 2. Spara. Jobbet **Väder (SMHI)** startar och hämtar historik från samma dag som den äldsta ordern.
 
-För varje värde väljs närmaste aktiva SMHI-station som mäter det. Därför kan temperatur och solskenstid komma från olika stationer. Vilka stationer som används och hur långt bort de ligger visas i `sitoo.WeatherStations`. Stationer längre bort än 100 km används inte, och då blir den kolumnen tom. Byter SMHI station hämtas historiken om.
+För varje värde väljs närmaste aktiva SMHI-station som mäter det. Därför kan temperatur och solskenstid komma från olika stationer. Vilka stationer som används och hur långt bort de ligger visas i `sitoo.WeatherStations`. Stationer längre bort än 100 km används inte, och då blir den kolumnen tom. Byter SMHI station hämtas historiken om, och ett värde som läggs till i en senare version får sin historik vid nästa körning.
 
 `sitoo.WeatherDaily` har ett värde per dag i svensk tid:
 
@@ -108,14 +108,16 @@ För varje värde väljs närmaste aktiva SMHI-station som mäter det. Därför 
 | `Nederbord` | Nederbörd per dygn, mm | 5 |
 | `Soltimmar` | Solskenstid, timmar (summa av timvärden) | 10 |
 | `Molnighet` | Total molnmängd, % (medel av timvärden) | 16 |
+| `Vind` | Medelvind, m/s (medel av timvärden) | 4 |
+| `ByMax` | Dygnets kraftigaste by, m/s (högsta timvärdet) | 21 |
 
 SMHI levererar historiken i två delar. Det kvalitetskontrollerade arkivet sträcker sig fram till för ungefär tre månader sedan och hämtas om var 30:e dag. De senaste månaderna är preliminära och hämtas vid varje körning, men skriver aldrig över dagar som finns i arkivet. **Hämta om allt > Väder** hämtar hela arkivet igen.
 
 - Nederbörden mäts kl 06–06 (UTC) och sparas på det dygn SMHI anger som representativt för mätningen.
-- Timvärden (solsken och moln) räknas bara för dygn där minst 20 timmar finns. Dagens värden kommer därför dagen efter.
+- Timvärden (solsken, moln och vind) räknas bara för dygn där minst 20 timmar finns. Dagens värden kommer därför dagen efter.
 - Har en station bara mätt en del av perioden blir de tidigare dagarna tomma (NULL) för det värdet.
 
-Vyn `sitoo.vForsaljningVader` kopplar ihop dagsförsäljningen med vädret. Den har även `Veckodag` (1 = måndag) och `Vader`: *Regn* (minst 1 mm), *Sol* (minst 6 soltimmar, eller högst 40 % moln där solskenstid saknas) eller *Mulet*.
+Vyn `sitoo.vForsaljningVader` kopplar ihop dagsförsäljningen med vädret. Den har även `Veckodag` (1 = måndag) och `Vader`: *Regn* (minst 1 mm), *Sol* (minst 6 soltimmar, eller högst 40 % moln där solskenstid saknas) eller *Mulet*. `Vindklass` delar in medelvinden i *Svag* (under 4 m/s), *Måttlig* (4–8), *Frisk* (8–14) och *Hård* (14 och mer).
 
 ```sql
 -- Snittförsäljning per vädertyp, readagar undantagna
@@ -125,7 +127,7 @@ WHERE ArReadag = 0 AND Vader IS NOT NULL
 GROUP BY Vader;
 ```
 
-Dashboarden [`grafana/sitoo-forsaljning-vader.json`](grafana/sitoo-forsaljning-vader.json) importeras på samma sätt som den andra. Den visar försäljning och maxtemperatur per dag, nederbörd och solskenstid, snittförsäljning per veckodag och väder, snittförsäljning per temperaturintervall och en tabell med varje dag. Allt följer den valda tidsperioden.
+Dashboarden [`grafana/sitoo-forsaljning-vader.json`](grafana/sitoo-forsaljning-vader.json) importeras på samma sätt som den andra. Den visar försäljning och maxtemperatur per dag, nederbörd och solskenstid, vind, snittförsäljning per veckodag och väder, snittförsäljning per temperatur och per vindstyrka, och en tabell med varje dag. Allt följer den valda tidsperioden.
 
 ## Tidrapport och bokföring
 

@@ -81,8 +81,8 @@ class FakeSmhi:
         if parts[0] == "parameter" and parts[2] == "station" and parts[4] == "period":
             pid, period = int(parts[1]), parts[5]
             days = self.archive_days if period == "corrected-archive" else self.latest_days
-            if pid in (10, 16):
-                return 200, hourly_csv(sorted(days), 1800 if pid == 10 else 50)
+            if pid in (10, 16, 4, 21):
+                return 200, hourly_csv(sorted(days), {10: 1800, 16: 50, 4: 6, 21: 12}[pid])
             return 200, daily_csv(days)
         return 404, ""
 
@@ -131,6 +131,15 @@ class ParseTests(unittest.TestCase):
         unit, values = W.parse_csv(hourly_csv([d], 50))
         daily = W.to_daily(next(p for p in W.PARAMETERS if p.id == 16), unit, values)
         self.assertAlmostEqual(daily[d], 50.0)
+
+    def test_gust_is_daily_max(self):
+        d = date(2025, 1, 15)
+        unit, values = W.parse_csv(hourly_csv([d], 5))
+        values[7] = (values[7][0], 17.5)
+        daily = W.to_daily(next(p for p in W.PARAMETERS if p.id == 21), unit, values)
+        self.assertEqual(daily[d], 17.5)
+        mean = W.to_daily(next(p for p in W.PARAMETERS if p.id == 4), unit, values)
+        self.assertAlmostEqual(mean[d], (23 * 5 + 17.5) / 24)
 
     def test_empty_and_odd_csv(self):
         self.assertEqual(W.parse_csv("")[1], [])
@@ -219,6 +228,16 @@ class WeatherJobTests(unittest.TestCase):
         self.ctx.cfg = T.make_cfg(weather_location=(58.0, 11.3), orders_from_date="2000-01-01")
         J.sync_weather(self.ctx)
         self.assertIn("corrected-archive", self.periods())
+
+    def test_new_parameter_gets_its_archive(self):
+        J.sync_weather(self.ctx)
+        # Som en installation från innan byvind fanns: parametern har ingen sparad station
+        del self.db.state["weather:station:21"]
+        self.fake.requests.clear()
+        J.sync_weather(self.ctx)
+        archived = [r for r in self.fake.requests if r.endswith("corrected-archive/data.csv")]
+        self.assertEqual(len(archived), 1)
+        self.assertIn("/parameter/21/", archived[0])
 
     def test_start_from_oldest_order(self):
         cutoff = max(self.fake.archive_days) - timedelta(days=10)
