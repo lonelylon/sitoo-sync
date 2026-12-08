@@ -1,0 +1,484 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_SITOO",
+      "label": "SitooSync (SQL Server)",
+      "description": "",
+      "type": "datasource",
+      "pluginId": "mssql",
+      "pluginName": "Microsoft SQL Server"
+    }
+  ],
+  "__requires": [
+    {
+      "type": "datasource",
+      "id": "mssql",
+      "name": "Microsoft SQL Server",
+      "version": "1.0.0"
+    },
+    {
+      "type": "panel",
+      "id": "timeseries",
+      "name": "Time series",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "table",
+      "name": "Table",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "barchart",
+      "name": "Bar chart",
+      "version": ""
+    }
+  ],
+  "title": "Sitoo – försäljning och väder",
+  "uid": "sitoo-forsaljning-vader",
+  "description": "Försäljning per dag jämförd med väder från SMHI (sitoo.vForsaljningVader).",
+  "tags": [
+    "sitoo",
+    "väder"
+  ],
+  "editable": true,
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-1y",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "weekStart": "monday",
+  "refresh": "",
+  "schemaVersion": 39,
+  "version": 1,
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Försäljning (inkl. moms) och maxtemperatur per dag",
+      "datasource": {
+        "type": "mssql",
+        "uid": "${DS_SITOO}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mssql",
+            "uid": "${DS_SITOO}"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH r AS (\n  SELECT CAST(CAST(DATEADD(SECOND, $__unixEpochFrom(), CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS F,\n         CAST(CAST(DATEADD(SECOND, $__unixEpochTo(),   CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS T\n), v AS (\n  SELECT x.* FROM sitoo.vForsaljningVader x CROSS JOIN r WHERE x.Dag >= r.F AND x.Dag <= r.T\n)\nSELECT CAST(CAST(v.Dag AS datetime2) AT TIME ZONE 'W. Europe Standard Time' AT TIME ZONE 'UTC' AS datetime2(0)) AS time, v.ForsaljningInklMoms AS [Försäljning] FROM v ORDER BY 1"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "mssql",
+            "uid": "${DS_SITOO}"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH r AS (\n  SELECT CAST(CAST(DATEADD(SECOND, $__unixEpochFrom(), CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS F,\n         CAST(CAST(DATEADD(SECOND, $__unixEpochTo(),   CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS T\n), v AS (\n  SELECT x.* FROM sitoo.vForsaljningVader x CROSS JOIN r WHERE x.Dag >= r.F AND x.Dag <= r.T\n)\nSELECT CAST(CAST(v.Dag AS datetime2) AT TIME ZONE 'W. Europe Standard Time' AT TIME ZONE 'UTC' AS datetime2(0)) AS time, v.TempMax AS [Maxtemperatur] FROM v WHERE v.TempMax IS NOT NULL ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencySEK",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "barAlignment": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Maxtemperatur"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "celsius"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "line"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Försäljning"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Nederbörd och solskenstid per dag",
+      "datasource": {
+        "type": "mssql",
+        "uid": "${DS_SITOO}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mssql",
+            "uid": "${DS_SITOO}"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH r AS (\n  SELECT CAST(CAST(DATEADD(SECOND, $__unixEpochFrom(), CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS F,\n         CAST(CAST(DATEADD(SECOND, $__unixEpochTo(),   CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS T\n), v AS (\n  SELECT x.* FROM sitoo.vForsaljningVader x CROSS JOIN r WHERE x.Dag >= r.F AND x.Dag <= r.T\n)\nSELECT CAST(CAST(v.Dag AS datetime2) AT TIME ZONE 'W. Europe Standard Time' AT TIME ZONE 'UTC' AS datetime2(0)) AS time, v.Nederbord AS [Nederbörd] FROM v WHERE v.Nederbord IS NOT NULL ORDER BY 1"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "mssql",
+            "uid": "${DS_SITOO}"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH r AS (\n  SELECT CAST(CAST(DATEADD(SECOND, $__unixEpochFrom(), CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS F,\n         CAST(CAST(DATEADD(SECOND, $__unixEpochTo(),   CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS T\n), v AS (\n  SELECT x.* FROM sitoo.vForsaljningVader x CROSS JOIN r WHERE x.Dag >= r.F AND x.Dag <= r.T\n)\nSELECT CAST(CAST(v.Dag AS datetime2) AT TIME ZONE 'W. Europe Standard Time' AT TIME ZONE 'UTC' AS datetime2(0)) AS time, v.Soltimmar AS [Soltimmar] FROM v WHERE v.Soltimmar IS NOT NULL ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Nederbörd"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "lengthmm"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Soltimmar"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "h"
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "line"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 15
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Snittförsäljning per veckodag och väder (readagar undantagna)",
+      "datasource": {
+        "type": "mssql",
+        "uid": "${DS_SITOO}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 14,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mssql",
+            "uid": "${DS_SITOO}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH r AS (\n  SELECT CAST(CAST(DATEADD(SECOND, $__unixEpochFrom(), CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS F,\n         CAST(CAST(DATEADD(SECOND, $__unixEpochTo(),   CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS T\n), v AS (\n  SELECT x.* FROM sitoo.vForsaljningVader x CROSS JOIN r WHERE x.Dag >= r.F AND x.Dag <= r.T\n)\nSELECT CASE v.Veckodag WHEN 1 THEN N'1 Måndag' WHEN 2 THEN N'2 Tisdag' WHEN 3 THEN N'3 Onsdag' WHEN 4 THEN N'4 Torsdag' WHEN 5 THEN N'5 Fredag' WHEN 6 THEN N'6 Lördag' ELSE N'7 Söndag' END AS Veckodag,\n       AVG(CASE WHEN v.Vader = N'Sol'   THEN v.ForsaljningInklMoms END) AS [Sol],\n       AVG(CASE WHEN v.Vader = N'Mulet' THEN v.ForsaljningInklMoms END) AS [Mulet],\n       AVG(CASE WHEN v.Vader = N'Regn'  THEN v.ForsaljningInklMoms END) AS [Regn],\n       SUM(CASE WHEN v.Vader = N'Sol'   THEN 1 ELSE 0 END) AS [Soldagar],\n       SUM(CASE WHEN v.Vader = N'Mulet' THEN 1 ELSE 0 END) AS [Mulna dagar],\n       SUM(CASE WHEN v.Vader = N'Regn'  THEN 1 ELSE 0 END) AS [Regndagar]\nFROM v\nWHERE v.ArReadag = 0 AND v.Vader IS NOT NULL\nGROUP BY CASE v.Veckodag WHEN 1 THEN N'1 Måndag' WHEN 2 THEN N'2 Tisdag' WHEN 3 THEN N'3 Onsdag' WHEN 4 THEN N'4 Torsdag' WHEN 5 THEN N'5 Fredag' WHEN 6 THEN N'6 Lördag' ELSE N'7 Söndag' END\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencySEK",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Soldagar|Mulna dagar|Regndagar"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Veckodag"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 4,
+      "type": "barchart",
+      "title": "Snittförsäljning per maxtemperatur (readagar undantagna)",
+      "datasource": {
+        "type": "mssql",
+        "uid": "${DS_SITOO}"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 18,
+        "w": 10,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mssql",
+            "uid": "${DS_SITOO}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH r AS (\n  SELECT CAST(CAST(DATEADD(SECOND, $__unixEpochFrom(), CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS F,\n         CAST(CAST(DATEADD(SECOND, $__unixEpochTo(),   CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS T\n), v AS (\n  SELECT x.* FROM sitoo.vForsaljningVader x CROSS JOIN r WHERE x.Dag >= r.F AND x.Dag <= r.T\n)\nSELECT b.Temperatur, AVG(b.ForsaljningInklMoms) AS [Snittförsäljning], COUNT(*) AS Dagar\nFROM (\n  SELECT v.ForsaljningInklMoms,\n         CASE WHEN v.TempMax < 5 THEN N'1: under 5°' WHEN v.TempMax < 10 THEN N'2: 5–10°'\n              WHEN v.TempMax < 15 THEN N'3: 10–15°' WHEN v.TempMax < 20 THEN N'4: 15–20°'\n              WHEN v.TempMax < 25 THEN N'5: 20–25°' ELSE N'6: 25° och över' END AS Temperatur\n  FROM v WHERE v.ArReadag = 0 AND v.TempMax IS NOT NULL\n) b\nGROUP BY b.Temperatur\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencySEK",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Dagar"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "viz": true,
+                  "legend": true,
+                  "tooltip": false
+                }
+              },
+              {
+                "id": "unit",
+                "value": "none"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "Temperatur",
+        "orientation": "auto",
+        "showValue": "auto",
+        "legend": {
+          "showLegend": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Dagar med väder",
+      "datasource": {
+        "type": "mssql",
+        "uid": "${DS_SITOO}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mssql",
+            "uid": "${DS_SITOO}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH r AS (\n  SELECT CAST(CAST(DATEADD(SECOND, $__unixEpochFrom(), CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS F,\n         CAST(CAST(DATEADD(SECOND, $__unixEpochTo(),   CAST('19700101' AS datetime2)) AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2) AS date) AS T\n), v AS (\n  SELECT x.* FROM sitoo.vForsaljningVader x CROSS JOIN r WHERE x.Dag >= r.F AND x.Dag <= r.T\n)\nSELECT v.Dag, CASE v.Veckodag WHEN 1 THEN N'1 Måndag' WHEN 2 THEN N'2 Tisdag' WHEN 3 THEN N'3 Onsdag' WHEN 4 THEN N'4 Torsdag' WHEN 5 THEN N'5 Fredag' WHEN 6 THEN N'6 Lördag' ELSE N'7 Söndag' END AS Veckodag, v.ForsaljningInklMoms AS [Försäljning], v.Kvitton,\n       v.Vader AS [Väder], v.TempMax AS [Max °C], v.TempMin AS [Min °C], v.Nederbord AS [Nederbörd mm],\n       v.Soltimmar AS [Soltimmar], v.Molnighet AS [Moln %], CASE WHEN v.ArReadag = 1 THEN N'Ja' ELSE N'' END AS [Readag]\nFROM v ORDER BY v.Dag DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Försäljning"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencySEK"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    }
+  ]
+}

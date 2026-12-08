@@ -159,6 +159,15 @@ class FakeDb:
                     row["_deleted"] = True
                     n += 1
             return n
+        if proc == "SetWeatherStation":
+            self.tables.setdefault("WeatherStations", {})[params["ParameterId"]] = dict(params)
+            return 0
+        if proc == "MergeWeather":
+            t = self.tables.setdefault("WeatherDaily", {})
+            rows = json.loads(params["Json"])
+            for r in rows:
+                t.setdefault(r["dag"], {})[params["ParameterId"]] = r["v"]
+            return len(rows)
         items = json.loads(params["Json"])
         keyfn = {
             "MergeStores": lambda r: (params["SiteId"], r["storeid"]),
@@ -566,7 +575,8 @@ class SchemaTests(unittest.TestCase):
         batches = split_batches(SCHEMA_FILE.read_text(encoding="utf-8"))
         text = "\n".join(batches)
         for proc in ["MergeStores", "MergeWarehouses", "MergeManufacturers", "MergeProducts", "MarkDeletedProducts",
-                     "MergeStockItems", "MergeOrders", "MergeZReports", "MergeUsers"]:
+                     "MergeStockItems", "MergeOrders", "MergeZReports", "MergeUsers",
+                     "MergeWeather", "SetWeatherStation"]:
             self.assertIn(f"CREATE OR ALTER PROCEDURE sitoo.{proc}", text)
         # Varje CREATE OR ALTER måste ligga först i sin egen batch
         for b in batches:
@@ -587,6 +597,8 @@ class SchemaTests(unittest.TestCase):
             "MergeOrders": ["@Json"],
             "MergeZReports": ["@Json"],
             "MergeUsers": ["@Json"],
+            "MergeWeather": ["@ParameterId", "@StationId", "@Json"],
+            "SetWeatherStation": ["@ParameterId", "@StationId", "@Name", "@Latitude", "@Longitude", "@DistanceKm"],
         }
         for proc, params in expected.items():
             head = text.split(f"CREATE OR ALTER PROCEDURE sitoo.{proc}", 1)[1].split("AS\nBEGIN", 1)[0]

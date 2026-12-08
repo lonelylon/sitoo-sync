@@ -26,6 +26,7 @@ JOB_LABELS = {
     "orders_refresh": "Uppdatera senaste ordrarna",
     "zreports": "Z-rapporter",
     "users": "Personer",
+    "weather": "Väder (SMHI)",
 }
 
 # Vilka synkmarkörer som tas bort när man väljer "Hämta om allt"
@@ -34,6 +35,7 @@ RESET_PATTERNS = {
     "stock": ("Lagersaldo", "stock:%"),
     "orders": ("Ordrar", "orders:%"),
     "zreports": ("Z-rapporter", "zreports"),
+    "weather": ("Väder", "weather:%"),
 }
 
 

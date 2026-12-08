@@ -58,6 +58,7 @@ FIELDS: list[Field] = [
           "schedule"),
     Field("interval_zreports", "INTERVAL_ZREPORTS_MIN", "Z-rapporter", "int", 60, "schedule"),
     Field("interval_users", "INTERVAL_USERS_MIN", "Personer", "int", 360, "schedule"),
+    Field("interval_weather", "INTERVAL_WEATHER_MIN", "Väder (SMHI)", "int", 360, "schedule"),
     # Övrigt
     Field("orders_from_date", "ORDERS_FROM_DATE", "Hämta ordrar från datum", "date", "", "other",
           help="Gäller första hämtningen. Tomt = all historik. Format ÅÅÅÅ-MM-DD"),
@@ -66,6 +67,10 @@ FIELDS: list[Field] = [
           help="Uppdaterar lagersaldo för sålda artiklar och hämtar produkter, personal och lager som saknas"),
     Field("page_size", "PAGE_SIZE", "Poster per API-anrop", "int", 100, "other"),
     Field("log_level", "LOG_LEVEL", "Loggnivå", "str", "INFO", "other", help="INFO eller DEBUG"),
+    # Väder
+    Field("weather_location", "WEATHER_LOCATION", "Butikens plats (latitud, longitud)", "str", "", "weather",
+          help="T.ex. 58.354, 11.222 för Smögen. Väderdatan hämtas från närmaste SMHI-station. "
+               "Tomt stänger av väderhämtningen"),
     # Rapporter: tidrapport
     Field("report_stamp_sku", "REPORT_STAMP_SKU", "Artikelnummer för stämpling", "str", "91000", "time",
           help="Artikeln som scannas i kassan vid in- och utstämpling"),
@@ -128,6 +133,13 @@ def parse_value(f: Field, raw) -> object:
         except ValueError:
             raise ConfigError(f"{f.label}: ange heltal separerade med komma") from None
         text = ",".join(str(i) for i in ids)
+    if f.key == "weather_location" and text:
+        from .smhi import parse_location
+        try:
+            lat, lon = parse_location(text)
+        except ValueError as err:
+            raise ConfigError(f"{f.label}: {err}") from None
+        text = f"{lat:.4f}, {lon:.4f}"
     if f.key == "log_level":
         text = (text or "INFO").upper()
     return text
@@ -158,6 +170,14 @@ def _orders_seconds(value: int) -> int:
     return 0 if value == 0 else max(MIN_ORDER_SECONDS, value)
 
 
+def _location(value) -> tuple[float, float] | None:
+    from .smhi import parse_location
+    try:
+        return parse_location(str(value or ""))
+    except ValueError:
+        return None
+
+
 @dataclass
 class Intervals:
     """Sekunder mellan körningar per jobb. 0 = jobbet är avstängt."""
@@ -169,6 +189,7 @@ class Intervals:
     orders_refresh: int = 21600
     zreports: int = 3600
     users: int = 21600
+    weather: int = 21600
 
 
 @dataclass
@@ -194,6 +215,7 @@ class Config:
     retry_after_error_minutes: int = 10
     log_level: str = "INFO"
     enrich_orders: bool = True
+    weather_location: tuple[float, float] | None = None   # (latitud, longitud), None = ingen väderhämtning
     intervals: Intervals = field(default_factory=Intervals)
 
     @staticmethod
@@ -222,6 +244,7 @@ class Config:
             orders_from_date=str(v["orders_from_date"]) or None,
             log_level=str(v["log_level"]),
             enrich_orders=bool(v["enrich_orders"]),
+            weather_location=_location(v["weather_location"]),
             intervals=Intervals(
                 stores_warehouses=int(v["interval_stores"]) * 60,
                 products=int(v["interval_products"]) * 60,
@@ -231,5 +254,6 @@ class Config:
                 orders_refresh=int(v["interval_orders_refresh"]) * 60,
                 zreports=int(v["interval_zreports"]) * 60,
                 users=int(v["interval_users"]) * 60,
+                weather=int(v["interval_weather"]) * 60,
             ),
         )
