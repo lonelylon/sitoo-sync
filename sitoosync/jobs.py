@@ -483,6 +483,8 @@ def _sync_weather_parameter(ctx: Context, client, p, lat: float, lon: float, fir
     if saved_station is not None and saved_station != sid:
         log.info("Väder: %s byter station till %s, hämtar om historiken", p.label, station.get("name"))
         archive_due = True
+    elif saved_station is None:
+        archive_due = True   # ny parameter (t.ex. efter en uppdatering): hämta dess historik
     rows = 0
     archive_end: date | None = None
     if archive_due:

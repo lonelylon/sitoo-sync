@@ -1680,8 +1680,15 @@ CREATE TABLE sitoo.WeatherDaily (
     Nederbord   DECIMAL(6,1)  NULL,   -- mm per dygn (parameter 5)
     Soltimmar   DECIMAL(4,1)  NULL,   -- timmar solsken (parameter 10, summerad per dygn)
     Molnighet   DECIMAL(5,1)  NULL,   -- % total molnmängd, dygnsmedel (parameter 16)
+    Vind        DECIMAL(4,1)  NULL,   -- m/s, medelvind per dygn (parameter 4)
+    ByMax       DECIMAL(4,1)  NULL,   -- m/s, dygnets kraftigaste by (parameter 21)
     UpdatedUtc  DATETIME2(0)  NOT NULL
 );
+GO
+IF COL_LENGTH(N'sitoo.WeatherDaily', N'Vind') IS NULL
+    ALTER TABLE sitoo.WeatherDaily ADD
+        Vind  DECIMAL(4,1) NULL,
+        ByMax DECIMAL(4,1) NULL;
 GO
 
 IF OBJECT_ID(N'sitoo.WeatherStations', N'U') IS NULL
@@ -1740,8 +1747,11 @@ BEGIN
         Nederbord = CASE WHEN @ParameterId = 5  THEN s.V ELSE t.Nederbord END,
         Soltimmar = CASE WHEN @ParameterId = 10 THEN s.V ELSE t.Soltimmar END,
         Molnighet = CASE WHEN @ParameterId = 16 THEN s.V ELSE t.Molnighet END,
+        Vind      = CASE WHEN @ParameterId = 4  THEN s.V ELSE t.Vind      END,
+        ByMax     = CASE WHEN @ParameterId = 21 THEN s.V ELSE t.ByMax     END,
         UpdatedUtc = @now
-    WHEN NOT MATCHED THEN INSERT (Dag, TempMedel, TempMax, TempMin, Nederbord, Soltimmar, Molnighet, UpdatedUtc)
+    WHEN NOT MATCHED THEN INSERT (Dag, TempMedel, TempMax, TempMin, Nederbord, Soltimmar, Molnighet, Vind, ByMax,
+                                  UpdatedUtc)
         VALUES (s.Dag,
                 CASE WHEN @ParameterId = 2  THEN s.V END,
                 CASE WHEN @ParameterId = 20 THEN s.V END,
@@ -1749,6 +1759,8 @@ BEGIN
                 CASE WHEN @ParameterId = 5  THEN s.V END,
                 CASE WHEN @ParameterId = 10 THEN s.V END,
                 CASE WHEN @ParameterId = 16 THEN s.V END,
+                CASE WHEN @ParameterId = 4  THEN s.V END,
+                CASE WHEN @ParameterId = 21 THEN s.V END,
                 @now);
     SELECT COUNT(*) FROM #w;
 END
@@ -1761,13 +1773,21 @@ AS
 SELECT d.Dag,
        DATEDIFF(DAY, '19000101', d.Dag) % 7 + 1 AS Veckodag,
        d.Forsaljning, d.ForsaljningInklMoms, d.Kvitton, d.ArReadag,
-       w.TempMedel, w.TempMax, w.TempMin, w.Nederbord, w.Soltimmar, w.Molnighet,
+       w.TempMedel, w.TempMax, w.TempMin, w.Nederbord, w.Soltimmar, w.Molnighet, w.Vind, w.ByMax,
        CASE
            WHEN w.Nederbord >= 1 THEN N'Regn'
            WHEN w.Soltimmar >= 6 OR (w.Soltimmar IS NULL AND w.Molnighet <= 40) THEN N'Sol'
            WHEN w.Nederbord IS NULL AND w.Soltimmar IS NULL AND w.Molnighet IS NULL THEN NULL
            ELSE N'Mulet'
-       END AS Vader
+       END AS Vader,
+       -- Vind efter SMHI:s benämningar: under 4 m/s svag, 4–8 måttlig, 8–14 frisk, därutöver hård
+       CASE
+           WHEN w.Vind IS NULL THEN NULL
+           WHEN w.Vind < 4  THEN N'1 Svag'
+           WHEN w.Vind < 8  THEN N'2 Måttlig'
+           WHEN w.Vind < 14 THEN N'3 Frisk'
+           ELSE N'4 Hård'
+       END AS Vindklass
 FROM sitoo.DailySales d
 LEFT JOIN sitoo.WeatherDaily w ON w.Dag = d.Dag;
 GO

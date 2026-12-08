@@ -35,7 +35,7 @@ class WeatherParameter:
     id: int          # SMHI:s parameternummer
     label: str
     hourly: bool     # True: timvärden som räknas om till dygn i svensk tid
-    agg: str         # för timvärden: "sum" eller "mean"
+    agg: str         # för timvärden: "sum", "mean" eller "max"
 
 
 # Kolumnerna i sitoo.WeatherDaily väljs i proceduren sitoo.MergeWeather efter parameternumret.
@@ -46,6 +46,8 @@ PARAMETERS: list[WeatherParameter] = [
     WeatherParameter(5, "Nederbörd", False, ""),
     WeatherParameter(10, "Solskenstid", True, "sum"),
     WeatherParameter(16, "Molnighet", True, "mean"),
+    WeatherParameter(4, "Vindhastighet", True, "mean"),
+    WeatherParameter(21, "Byvind", True, "max"),
 ]
 
 MIN_HOURS_PER_DAY = 20   # ett dygn av timvärden räknas bara om nästan alla timmar finns
@@ -221,7 +223,12 @@ def to_daily(param: WeatherParameter, unit: str, values: list[tuple[object, floa
     for d, vs in per_day.items():
         if len(vs) < MIN_HOURS_PER_DAY:
             continue
-        result[d] = sum(vs) if param.agg == "sum" else sum(vs) / len(vs)
+        if param.agg == "sum":
+            result[d] = sum(vs)
+        elif param.agg == "max":
+            result[d] = max(vs)
+        else:
+            result[d] = sum(vs) / len(vs)
     return result
 
 
