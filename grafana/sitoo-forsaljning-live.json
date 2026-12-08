@@ -824,6 +824,171 @@
       }
     },
     {
+      "id": 21,
+      "type": "stat",
+      "title": "Vädret samma dag förra året",
+      "datasource": {
+        "type": "mssql",
+        "uid": "${DS_SITOO}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 4
+      },
+      "description": "Väder från SMHI för samma veckodag i samma ISO-vecka förra året (samma dag som jämförs i Samma dag förra året). Tomt om väderhämtningen inte är igång.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mssql",
+            "uid": "${DS_SITOO}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH r0 AS (\n  SELECT DATEADD(SECOND, $__unixEpochFrom(), CAST('19700101' AS datetime2)) AS F,\n         DATEADD(SECOND, $__unixEpochTo(),   CAST('19700101' AS datetime2)) AS T\n), r1 AS (\n  SELECT F, T,\n         CAST(F AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2(0)) AS FL,\n         CAST(T AT TIME ZONE 'UTC' AT TIME ZONE 'W. Europe Standard Time' AS datetime2(0)) AS TL\n  FROM r0\n), r AS (\n  SELECT F, T, FL, TL, CAST(FL AS date) AS D,\n         CASE WHEN DATEPART(ISO_WEEK, DATEADD(DAY, -364, CAST(FL AS date))) <> DATEPART(ISO_WEEK, CAST(FL AS date))\n               AND DATEPART(ISO_WEEK, DATEADD(DAY, -371, CAST(FL AS date))) =  DATEPART(ISO_WEEK, CAST(FL AS date))\n              THEN 371 ELSE 364 END AS N\n  FROM r1\n)\nSELECT CASE WHEN w.Dag IS NULL THEN N'–'\n            WHEN w.Nederbord >= 1 THEN N'🌧️ Regn'\n            WHEN w.Soltimmar >= 6 OR (w.Soltimmar IS NULL AND w.Molnighet <= 40) THEN N'☀️ Sol'\n            ELSE N'☁️ Mulet' END AS [Väder],\n       w.TempMax AS [Max], w.TempMin AS [Min], w.Nederbord AS [Nederbörd],\n       w.Soltimmar AS [Sol], w.Vind AS [Vind], w.ByMax AS [By]\nFROM r\nLEFT JOIN sitoo.WeatherDaily w ON w.Dag = DATEADD(DAY, -r.N, r.D)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "–"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Max"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "celsius"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Min"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "celsius"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Nederbörd"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "lengthmm"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Sol"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "h"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Vind"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "velocityms"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "By"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "velocityms"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": true
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value_and_name",
+        "orientation": "vertical",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 13,
+          "valueSize": 26
+        }
+      }
+    },
+    {
       "id": 9,
       "type": "stat",
       "title": "Snittkvitto (inkl. moms)",
@@ -833,7 +998,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 20,
         "w": 4,
         "h": 4
       },
@@ -899,7 +1064,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 16,
+        "y": 20,
         "w": 4,
         "h": 4
       },
@@ -965,7 +1130,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 16,
+        "y": 20,
         "w": 4,
         "h": 4
       },
@@ -1031,7 +1196,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 20,
         "w": 4,
         "h": 4
       },
@@ -1097,7 +1262,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 16,
+        "y": 20,
         "w": 4,
         "h": 4
       },
@@ -1170,7 +1335,7 @@
       },
       "gridPos": {
         "x": 20,
-        "y": 16,
+        "y": 20,
         "w": 4,
         "h": 4
       },
@@ -1238,7 +1403,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 24,
         "w": 10,
         "h": 11
       },
@@ -1293,7 +1458,7 @@
       },
       "gridPos": {
         "x": 10,
-        "y": 20,
+        "y": 24,
         "w": 7,
         "h": 11
       },
@@ -1356,7 +1521,7 @@
       },
       "gridPos": {
         "x": 17,
-        "y": 20,
+        "y": 24,
         "w": 7,
         "h": 11
       },
@@ -1411,7 +1576,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 35,
         "w": 14,
         "h": 12
       },
@@ -1513,7 +1678,7 @@
       },
       "gridPos": {
         "x": 14,
-        "y": 31,
+        "y": 35,
         "w": 10,
         "h": 12
       },
@@ -1667,7 +1832,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 43,
+        "y": 47,
         "w": 24,
         "h": 10
       },
